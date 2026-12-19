@@ -126,6 +126,10 @@ mkdir -p /var/usrlocal/share/applications /var/lib/ryoku
 echo bazzite > /var/lib/ryoku/plymouth-theme.stamp
 echo "instalez ${#pkgs[@]} pachete Ryoku"
 dnf5 -y install "${pkgs[@]}"
+# Gaming extras Bazzite leaves out: the 32-bit GameMode that 32-bit games
+# load and the Wine/Proton fixers. (GOverlay is left out: it requires
+# Fedora's MangoHud by arch, which would replace Bazzite's newer one.)
+dnf5 -y install gamemode.i686 winetricks protontricks
 
 # /var in a new image never reaches an existing install, so ship the file in
 # /usr and link it into place at boot.
@@ -202,10 +206,22 @@ EOF
     sudo rpm-ostree rebase "$target"
   fi
 
+  # ProtonPlus installs Proton-GE and other Proton builds into Steam. A
+  # Flatpak lives outside the image, so it goes in now; failing it is not fatal.
+  say "instalez ProtonPlus (Proton-GE pentru Steam)"
+  flatpak install -y --noninteractive flathub com.vysp3r.ProtonPlus \
+    || say "nu am putut instala ProtonPlus; ruleaza mai tarziu: ujust get-protonplus"
+
   cat <<EOF
 
 Gata. Reporneste calculatorul. La ecranul de login alege sesiunea "Hyprland".
 La prima intrare, Ryoku isi pune singur configuratia.
+
+Pentru FPS mai mare:
+  - In Steam > Properties > Launch Options, joaca la 1080p si mareste cu FSR:
+      gamescope -w 1920 -h 1080 -W 5120 -H 2880 -F fsr -f -- %command%
+  - MangoHud (FPS pe ecran):  mangohud %command%
+  - Gaming mode din Ryoku opreste animatiile si blur-ul desktopului.
 
   Actualizare:  ruleaza din nou acelasi script
   Inapoi la Bazzite-ul original:  bash install.sh --undo
