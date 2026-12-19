@@ -1,0 +1,55 @@
+# Construieste imaginea Bazzite + Ryoku (fara KDE) si o publica in
+# ghcr.io/<owner>/bazzite-ryoku, la fiecare schimbare si o data pe zi.
+name: Construieste imaginea
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-image
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Bazzite takes about 16 GB unpacked; /mnt has the room, / does not.
+      - name: Fa loc pe disc
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo mkdir -p /mnt/containers
+          df -h / /mnt
+
+      - name: Pregateste build-ul
+        run: |
+          mkdir -p ctx/build.d
+          bash install.sh --print-build > ctx/build.sh
+          cat > ctx/Containerfile <<'EOF'
+          FROM ghcr.io/ublue-os/bazzite:stable
+          COPY build.sh /tmp/build.sh
+          COPY build.d /tmp/build.d
+          RUN bash /tmp/build.sh EB6D3C0F55A7B3CABA6B2838847B274F025DD6E3 fara-kde && rm -rf /tmp/build.sh /tmp/build.d
+          EOF
+
+      - name: Construieste
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bazzite-ryoku"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          sudo podman --root /mnt/containers build --pull=always \
+            -t "$image:latest" -t "$image:$(date -u +%Y%m%d)" ctx
+
+      - name: Publica
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman --root /mnt/containers login ghcr.io -u "${{ github.actor }}" --password-stdin
+          sudo podman --root /mnt/containers push "$IMAGE:latest"
+          sudo podman --root /mnt/containers push "$IMAGE:$(date -u +%Y%m%d)"

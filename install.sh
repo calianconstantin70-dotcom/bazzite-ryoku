@@ -7,8 +7,9 @@
 # local o imagine noua "Bazzite-ul tau + pachetele Fedora ale Ryoku" si porneste
 # pe ea cu rpm-ostree. Imaginea veche ramane in meniul de boot.
 #
-#   curl -fsSL <url>/install.sh | bash               instaleaza sau actualizeaza
-#   curl -fsSL <url>/install.sh | bash -s -- --undo  revine la Bazzite-ul original
+#   curl -fsSL <url>/install.sh | bash                 instaleaza sau actualizeaza (fara KDE)
+#   curl -fsSL <url>/install.sh | bash -s -- --cu-kde  pastreaza KDE ca desktop de rezerva
+#   curl -fsSL <url>/install.sh | bash -s -- --undo    revine la Bazzite-ul original
 #
 # Neoficial: Ryoku nu suporta Bazzite. Foloseste-l pe propriul risc.
 set -euo pipefail
@@ -28,6 +29,7 @@ build_script() {
 #!/usr/bin/env bash
 set -euo pipefail
 fpr="$1"
+variant="${2:-fara-kde}"
 rel="$(rpm -E %fedora)"
 curl -fsSL --retry 3 https://repo.ryoku.dev/stable/fedora/releases | grep -qx "$rel" \
   || { echo "Ryoku nu are pachete pentru Fedora $rel (baza Bazzite-ului tau)." >&2; exit 1; }
@@ -89,6 +91,19 @@ for p in $(sh "$src/system/packages/resolve" "${args[@]}"); do
   rpm -q --whatprovides "$p" &>/dev/null && continue
   pkgs+=("$p")
 done
+# Without KDE, Ryoku is the only desktop. This list removes Plasma, its
+# login screen and its apps (96 packages); nothing outside KDE depends on them.
+if [[ $variant == fara-kde ]]; then
+  dnf5 -y remove 'plasma-*' 'kwin*' kdeplasma-addons kde-connect kdeconnectd \
+    kde-cli-tools kde-gtk-config kde-inotify-survey kdebugsettings kdesu \
+    kdenetwork-filesharing kdegraphics-thumbnailers kdegraphics-mobipocket \
+    kde-settings-plasma kde-settings-plasmalogin konsole konsole-part dolphin \
+    dolphin-plugins ark filelight kate kwrite kfind kdialog spectacle kinfocenter \
+    kmenuedit krdp kscreen kscreenlocker kwrited powerdevil bluedevil polkit-kde \
+    xdg-desktop-portal-kde flatpak-kcm 'kcm-*' ksshaskpass kwalletmanager5 \
+    pam-kwallet kio-admin kio-extras kio-fuse kio-gdrive steamdeck-kde-presets-desktop
+fi
+
 # A compat package keeps two Bazzite packages that Ryoku's dependencies
 # would otherwise replace:
 # - Hyprland requires xorg-x11-server-Xwayland(x86-64), which Terra's newer
@@ -153,6 +168,33 @@ exec /usr/libexec/ryoku-real "$@"
 WRAP
 chmod 755 /usr/bin/ryoku
 
+# Without KDE's login screen, SDDM with the Ryoku theme takes over.
+if [[ $variant == fara-kde ]]; then
+  dnf5 -y install sddm
+  mkdir -p /etc/sddm.conf.d
+  printf '[Theme]\nCurrent=ryoku\n' > /etc/sddm.conf.d/zz-ryoku.conf
+  ln -sf /usr/lib/systemd/system/sddm.service /etc/systemd/system/display-manager.service
+fi
+
+# Ryoku's Romanian catalog leaves about 3600 strings in English. Fill only
+# those from this repository's translation, so Ryoku's own newer
+# translations always win.
+cat > "$work/merge.py" <<'PY'
+import json, sys, urllib.request
+path = "/usr/share/ryoku/i18n/ro.json"
+url = "https://raw.githubusercontent.com/calianconstantin70-dotcom/bazzite-ryoku/main/i18n/ro.json"
+shipped = json.load(open(path, encoding="utf-8"))
+extra = json.load(urllib.request.urlopen(url))
+n = 0
+for k, v in extra.items():
+    if k in shipped and shipped[k] in ("", k) and v:
+        shipped[k] = v
+        n += 1
+json.dump(shipped, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+print(f"traduceri romanesti adaugate: {n}")
+PY
+python3 "$work/merge.py" || echo "nu am putut adauga traducerile romanesti (continui)"
+
 # Your own system changes: every script in ~/.config/bazzite-ryoku/build.d
 # runs here, on every install and update, so they survive both.
 for f in /tmp/build.d/*.sh; do
@@ -180,14 +222,18 @@ current_ref() {
 }
 
 undo() {
-  [[ -f $STATE/base-ref ]] || die "nu gasesc imaginea originala in $STATE/base-ref"
-  local ref; ref="$(cat "$STATE/base-ref")"
+  # Installed from the ISO or the GitHub image, there is no saved original:
+  # go to Bazzite's own.
+  local ref="ostree-image-signed:docker://ghcr.io/ublue-os/bazzite:stable"
+  [[ -f $STATE/base-ref ]] && ref="$(cat "$STATE/base-ref")"
   say "revin la $ref"
   sudo rpm-ostree rebase "$ref"
   say "gata. reporneste ca sa intri iar in Bazzite-ul original"
 }
 
 main() {
+  # The GitHub Actions build uses the same build step as a local install.
+  if [[ ${1:-} == --print-build ]]; then build_script; return; fi
   [[ $(id -u) -ne 0 ]] || die "ruleaza ca utilizatorul tau, nu ca root (sudo e cerut cand trebuie)"
   [[ $(uname -m) == x86_64 ]] || die "Ryoku are doar pachete x86_64"
   [[ -e /run/ostree-booted ]] && command -v rpm-ostree >/dev/null && command -v podman >/dev/null \
@@ -198,19 +244,41 @@ main() {
 
   if [[ ${1:-} == --undo ]]; then undo; return; fi
 
+  # KDE is removed unless asked for; the choice sticks for "ryoku update".
+  local variant=fara-kde
+  if [[ ${1:-} == --cu-kde ]]; then
+    variant=cu-kde
+  elif [[ -f $STATE/variant ]]; then
+    variant="$(cat "$STATE/variant")"
+  fi
+
+  # On the image GitHub Actions publishes, an update is a plain upgrade,
+  # unless the user asked for something only a local build gives.
+  local ref; ref="$(current_ref)"
+  if [[ $ref == *ghcr.io/*/bazzite-ryoku* && ${1:-} != --cu-kde ]] \
+     && ! compgen -G "$HOME/.config/bazzite-ryoku/build.d/*.sh" >/dev/null; then
+    say "esti pe imaginea de pe GitHub; o actualizez"
+    sudo rpm-ostree upgrade
+    say "gata. reporneste ca sa folosesti versiunea noua"
+    return
+  fi
+
   # The base is the image Bazzite boots today. On a re-run (update) we are
   # already on our own image, so the saved original wins.
-  local ref
   if [[ -f $STATE/base-ref ]]; then
     ref="$(cat "$STATE/base-ref")"
+  elif [[ $ref == *bazzite-ryoku* ]]; then
+    ref="ostree-image-signed:docker://ghcr.io/ublue-os/bazzite:stable"
+    sudo mkdir -p "$STATE"
+    printf '%s\n' "$ref" | sudo tee "$STATE/base-ref" >/dev/null
   else
-    ref="$(current_ref)"
     [[ $ref == *docker://* ]] || die "nu inteleg imaginea pornita acum: '$ref'"
     sudo mkdir -p "$STATE"
     printf '%s\n' "$ref" | sudo tee "$STATE/base-ref" >/dev/null
   fi
   local base="${ref#*docker://}"
-  say "baza: $base"
+  printf '%s\n' "$variant" | sudo tee "$STATE/variant" >/dev/null
+  say "baza: $base ($variant)"
 
   # global, not local: the EXIT trap runs after main returns.
   ctx="$(mktemp -d)"
@@ -222,7 +290,7 @@ main() {
 FROM $base
 COPY build.sh /tmp/build.sh
 COPY build.d /tmp/build.d
-RUN bash /tmp/build.sh $RYOKU_FPR && rm -rf /tmp/build.sh /tmp/build.d
+RUN bash /tmp/build.sh $RYOKU_FPR $variant && rm -rf /tmp/build.sh /tmp/build.d
 EOF
 
   say "construiesc imaginea Bazzite + Ryoku (dureaza 10-30 de minute)"

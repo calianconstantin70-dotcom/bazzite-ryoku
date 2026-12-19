@@ -10,25 +10,33 @@ Bazzite e un sistem imutabil: partea de bază e doar pentru citire, de aceea ins
 
 ## Instalare
 
-Pune folderul pe GitHub și rulează:
+Ai trei variante.
+
+**1. Din ISO (calculator gol).** Descarcă ISO-ul din pagina [Actions → Construiește ISO](https://github.com/calianconstantin70-dotcom/bazzite-ryoku/actions/workflows/iso.yml): deschide ultima rulare reușită și descarcă artefactul `bazzite-ryoku-iso`. Scrie-l pe un stick cu balenaEtcher și pornește iMac-ul ținând tasta Option. La instalare alege limba **Română**.
+
+**2. Pe un Bazzite deja instalat, cu imaginea gata făcută** (fără așteptare, se actualizează singură):
+
+```bash
+sudo rpm-ostree rebase ostree-unverified-registry:ghcr.io/calianconstantin70-dotcom/bazzite-ryoku:latest
+```
+
+**3. Pe un Bazzite deja instalat, construită pe calculatorul tău** (dacă vrei scripturi proprii în `build.d` sau KDE de rezervă):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/calianconstantin70-dotcom/bazzite-ryoku/main/install.sh | bash
 ```
 
-Sau, cu folderul copiat local:
+Cu `bash -s -- --cu-kde` la final păstrezi KDE ca desktop de rezervă. Construcția durează 10-30 de minute și descarcă cam 1 GB.
 
-```bash
-bash install.sh
-```
-
-Construcția imaginii durează 10-30 de minute și descarcă cam 1 GB. La final repornește și alege sesiunea **Hyprland** la ecranul de login. La prima intrare, Ryoku își pune singur configurația.
+După repornire, Ryoku apare direct la login. La prima intrare își pune singur configurația.
 
 ## Ce schimbă față de Bazzite
 
+- **KDE Plasma e scos** (96 de pachete, toate KDE: desktopul, ecranul de login și aplicațiile KDE). Login-ul e SDDM cu tema Ryoku. Steam, actualizările și uneltele Bazzite rămân.
 - Se adaugă Ryoku, Hyprland și un mic pachet `bazzite-ryoku-compat`. Pachetul le spune lui Hyprland și Ryoku că Xwayland-ul din Terra și driverul Logitech din Bazzite le îndeplinesc cerințele, așa că nu trebuie înlocuite.
+- **Traducerea română a Ryoku e completată**: Ryoku vine cu aproximativ 3600 de texte netraduse în română, iar imaginea adaugă 3162 de traduceri din [`i18n/ro.json`](i18n/ro.json). Restul sunt nume de produse, comenzi sau cuvinte identice în română. Dacă Ryoku traduce el un text într-o versiune nouă, traducerea lui are prioritate.
 - **Firefox** rămâne cel din Flatpak, care vine cu Bazzite.
-- Kernelul, driverele (inclusiv volanele Logitech), Xwayland-ul din Terra, Steam, ecranul de login și restul Bazzite-ului rămân neschimbate.
+- Kernelul, driverele (inclusiv volanele Logitech), Xwayland-ul din Terra, Steam și restul Bazzite-ului rămân neschimbate.
 
 ## Gaming
 
