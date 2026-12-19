@@ -89,17 +89,35 @@ for p in $(sh "$src/system/packages/resolve" "${args[@]}"); do
   rpm -q --whatprovides "$p" &>/dev/null && continue
   pkgs+=("$p")
 done
-# Two Bazzite packages cannot sit next to Ryoku:
-# - Hyprland requires Fedora's Xwayland by arch, which Terra's build does not
-#   provide; KWin, Plasma and gamescope accept either.
-# - ryoku-desktop requires dkms, and Bazzite's Logitech wheel force-feedback
-#   driver then demands a dkms build of itself that no repository has.
-if rpm -q terra-xorg-x11-server-Xwayland &>/dev/null; then
-  dnf5 -y swap terra-xorg-x11-server-Xwayland xorg-x11-server-Xwayland
-fi
-if rpm -q logitech-trueforce &>/dev/null; then
-  dnf5 -y remove logitech-trueforce kmod-logitech-trueforce
-fi
+# A compat package keeps two Bazzite packages that Ryoku's dependencies
+# would otherwise replace:
+# - Hyprland requires xorg-x11-server-Xwayland(x86-64), which Terra's newer
+#   Xwayland (same /usr/bin/Xwayland) does not provide.
+# - ryoku-desktop requires dkms, and installing dkms makes Bazzite's Logitech
+#   wheel driver demand a dkms build of itself that no repository has. The
+#   image has no kernel headers, so dkms could never build anything anyway.
+spec="$work/compat.spec"
+{
+  echo "Name: bazzite-ryoku-compat"
+  echo "Version: 1"
+  echo "Release: 1"
+  echo "Summary: Lets Ryoku use what Bazzite already ships"
+  echo "License: MIT"
+  echo "BuildArch: noarch"
+  echo "Provides: dkms"
+  if v="$(rpm -q --qf '%{VERSION}-%{RELEASE}' terra-xorg-x11-server-Xwayland 2>/dev/null)"; then
+    echo "Provides: xorg-x11-server-Xwayland(x86-64) = $v"
+    echo "Requires: terra-xorg-x11-server-Xwayland"
+  fi
+  if v="$(rpm -q --qf '%{VERSION}' logitech-trueforce 2>/dev/null)"; then
+    echo "Provides: dkms-logitech-trueforce = $v"
+  fi
+  printf '%%description\n%%{summary}.\n%%files\n'
+} > "$spec"
+dnf5 -y install rpm-build
+rpmbuild -bb --define "_topdir $work/rpmbuild" "$spec"
+dnf5 -y remove rpm-build
+dnf5 -y install "$work"/rpmbuild/RPMS/noarch/bazzite-ryoku-compat-*.rpm
 # /usr/local points into /var on ostree, which an image build leaves empty,
 # so ryoku-desktop's site mimeapps.list cannot unpack there. A stamp file
 # stops its posttrans from rebuilding every initramfs for the Plymouth theme:
@@ -108,9 +126,6 @@ mkdir -p /var/usrlocal/share/applications /var/lib/ryoku
 echo bazzite > /var/lib/ryoku/plymouth-theme.stamp
 echo "instalez ${#pkgs[@]} pachete Ryoku"
 dnf5 -y install "${pkgs[@]}"
-# dkms is only there to satisfy ryoku-desktop; the image has no kernel
-# headers, so a boot-time module build could only fail.
-systemctl disable dkms.service &>/dev/null || true
 
 # /var in a new image never reaches an existing install, so ship the file in
 # /usr and link it into place at boot.

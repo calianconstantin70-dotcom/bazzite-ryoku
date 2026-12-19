@@ -26,10 +26,9 @@ Construcția imaginii durează 10-30 de minute și descarcă cam 1 GB. La final 
 
 ## Ce schimbă față de Bazzite
 
-- **Xwayland** e cel din Fedora, în loc de versiunea Terra a Bazzite-ului. Hyprland îl cere pe cel din Fedora.
-- **Driverul pentru volanele Logitech** (force feedback la G920/G923 etc.) e scos, pentru că intră în conflict cu dependențele Ryoku.
+- Se adaugă Ryoku, Hyprland și un mic pachet `bazzite-ryoku-compat`. Pachetul le spune lui Hyprland și Ryoku că Xwayland-ul din Terra și driverul Logitech din Bazzite le îndeplinesc cerințele, așa că nu trebuie înlocuite.
 - **Firefox** rămâne cel din Flatpak, care vine cu Bazzite.
-- Kernelul, driverele, Steam, ecranul de login și restul Bazzite-ului rămân neschimbate.
+- Kernelul, driverele (inclusiv volanele Logitech), Xwayland-ul din Terra, Steam, ecranul de login și restul Bazzite-ului rămân neschimbate.
 
 ## Actualizare
 
