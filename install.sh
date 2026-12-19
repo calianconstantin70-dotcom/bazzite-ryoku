@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+#
+# bazzite-ryoku: Ryoku (Hyprland) pe Bazzite.
+#
+# Bazzite e un sistem imutabil (rpm-ostree), asa ca installerul oficial Ryoku
+# refuza sa ruleze pe el. Scriptul asta nu modifica sistemul pornit: construieste
+# local o imagine noua "Bazzite-ul tau + pachetele Fedora ale Ryoku" si porneste
+# pe ea cu rpm-ostree. Imaginea veche ramane in meniul de boot.
+#
+#   curl -fsSL <url>/install.sh | bash               instaleaza sau actualizeaza
+#   curl -fsSL <url>/install.sh | bash -s -- --undo  revine la Bazzite-ul original
+#
+# Neoficial: Ryoku nu suporta Bazzite. Foloseste-l pe propriul risc.
+set -euo pipefail
+
+IMAGE=localhost/bazzite-ryoku:latest
+STATE=/etc/bazzite-ryoku
+RYOKU_FPR=EB6D3C0F55A7B3CABA6B2838847B274F025DD6E3
+
+say() { printf '\033[38;2;242;86;35m==>\033[0m %s\n' "$*"; }
+die() { printf 'bazzite-ryoku: %s\n' "$*" >&2; exit 1; }
+
+# The Containerfile build step. It runs inside the image, where dnf can write
+# to /usr, and repeats what the official Ryoku installer does on Fedora:
+# signed [ryoku] repo, the restricted COPRs, then the Hyprland package plan.
+build_script() {
+  cat <<'BUILD'
+#!/usr/bin/env bash
+set -euo pipefail
+fpr="$1"
+rel="$(rpm -E %fedora)"
+curl -fsSL --retry 3 https://repo.ryoku.dev/stable/fedora/releases | grep -qx "$rel" \
+  || { echo "Ryoku nu are pachete pentru Fedora $rel (baza Bazzite-ului tau)." >&2; exit 1; }
+
+work="$(mktemp -d)"
+curl -fsSL --retry 3 --proto =https -o "$work/key.asc" \
+  https://repo.ryoku.dev/stable/ryoku-release-key.pub.asc
+mkdir -m 700 "$work/gnupg"   # /root does not exist in an ostree image build
+got="$(GNUPGHOME="$work/gnupg" gpg --batch --show-keys --with-colons "$work/key.asc" | awk -F: '$1=="fpr"{print $10; exit}')"
+[[ "$got" == "$fpr" ]] || { echo "cheia Ryoku are amprenta gresita: $got" >&2; exit 1; }
+install -Dm644 "$work/key.asc" /etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku
+rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku
+cat > /etc/yum.repos.d/ryoku.repo <<'REPO'
+[ryoku]
+name=Ryoku
+baseurl=https://repo.ryoku.dev/stable/fedora/$releasever/x86_64
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku
+REPO
+
+git clone -q --depth 1 https://github.com/ryoku-dev/ryoku.git "$work/ryoku"
+src="$work/ryoku"
+tail -n +2 "$src/fedora/packages/coprs.tsv" | while IFS=$'\t' read -r copr pkgs _; do
+  [[ -n "$copr" ]] || continue
+  slug="${copr//\//-}"
+  base="https://download.copr.fedorainfracloud.org/results/$copr"
+  cat > "/etc/yum.repos.d/ryoku-copr-$slug.repo" <<REPO
+[ryoku-copr-$slug]
+name=Ryoku dependency: $copr
+baseurl=$base/fedora-\$releasever-\$basearch/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=$base/pubkey.gpg
+includepkgs=$pkgs
+skip_if_unavailable=1
+REPO
+done
+
+# Ryoku's own resolver, with the default choices (Hyprland, fish, Nautilus).
+# On top of that, Bazzite keeps what it already owns: Firefox (Flatpak),
+# kernel modules (xpadneo), the kernel, the login screen, the network stack
+# and rollback (ostree instead of snapper).
+drops=(
+  ryoku-desktop-niri niri xdg-desktop-portal-gnome
+  ryoku-desktop-umbriel umbriel xdg-desktop-portal-umbriel
+  firefox chromium zen-browser-bin dolphin thunar blesh
+  zsh zsh-autosuggestions zsh-history-substring-search zsh-syntax-highlighting ryoku-oh-my-zsh
+  xpadneo-dkms dkms kernel-devel kernel-headers snapper sddm iwd
+)
+args=(--table "$src/fedora/packages/translations.tsv" --lane desktop --lane hyprland)
+for p in "${drops[@]}"; do args+=(--drop "$p"); done
+weak="$(awk '$1=="Recommends:"{print $2}' "$src/fedora/packages/rpm/ryoku-desktop-hyprland.spec")"
+pkgs=()
+for p in $(sh "$src/system/packages/resolve" "${args[@]}"); do
+  grep -qxF "$p" <<<"$weak" && continue
+  rpm -q --whatprovides "$p" &>/dev/null && continue
+  pkgs+=("$p")
+done
+# Two Bazzite packages cannot sit next to Ryoku:
+# - Hyprland requires Fedora's Xwayland by arch, which Terra's build does not
+#   provide; KWin, Plasma and gamescope accept either.
+# - ryoku-desktop requires dkms, and Bazzite's Logitech wheel force-feedback
+#   driver then demands a dkms build of itself that no repository has.
+if rpm -q terra-xorg-x11-server-Xwayland &>/dev/null; then
+  dnf5 -y swap terra-xorg-x11-server-Xwayland xorg-x11-server-Xwayland
+fi
+if rpm -q logitech-trueforce &>/dev/null; then
+  dnf5 -y remove logitech-trueforce kmod-logitech-trueforce
+fi
+# /usr/local points into /var on ostree, which an image build leaves empty,
+# so ryoku-desktop's site mimeapps.list cannot unpack there. A stamp file
+# stops its posttrans from rebuilding every initramfs for the Plymouth theme:
+# ostree boots the initramfs under /usr/lib/modules, which that never touches.
+mkdir -p /var/usrlocal/share/applications /var/lib/ryoku
+echo bazzite > /var/lib/ryoku/plymouth-theme.stamp
+echo "instalez ${#pkgs[@]} pachete Ryoku"
+dnf5 -y install "${pkgs[@]}"
+# dkms is only there to satisfy ryoku-desktop; the image has no kernel
+# headers, so a boot-time module build could only fail.
+systemctl disable dkms.service &>/dev/null || true
+
+# /var in a new image never reaches an existing install, so ship the file in
+# /usr and link it into place at boot.
+install -Dm644 /var/usrlocal/share/applications/mimeapps.list /usr/share/bazzite-ryoku/mimeapps.list
+cat > /usr/lib/tmpfiles.d/bazzite-ryoku.conf <<'TMPF'
+d /var/lib/ryoku 0755 root root -
+d /var/usrlocal/share/applications 0755 root root -
+L+ /var/usrlocal/share/applications/mimeapps.list - - - - /usr/share/bazzite-ryoku/mimeapps.list
+TMPF
+dnf5 clean all
+rm -rf "$work" /var/usrlocal/* /var/lib/ryoku
+BUILD
+}
+
+current_ref() {
+  rpm-ostree status --booted --json \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployments"][0].get("container-image-reference",""))'
+}
+
+undo() {
+  [[ -f $STATE/base-ref ]] || die "nu gasesc imaginea originala in $STATE/base-ref"
+  local ref; ref="$(cat "$STATE/base-ref")"
+  say "revin la $ref"
+  sudo rpm-ostree rebase "$ref"
+  say "gata. reporneste ca sa intri iar in Bazzite-ul original"
+}
+
+main() {
+  [[ $(id -u) -ne 0 ]] || die "ruleaza ca utilizatorul tau, nu ca root (sudo e cerut cand trebuie)"
+  [[ $(uname -m) == x86_64 ]] || die "Ryoku are doar pachete x86_64"
+  [[ -e /run/ostree-booted ]] && command -v rpm-ostree >/dev/null && command -v podman >/dev/null \
+    || die "scriptul asta e doar pentru Bazzite (sau alt sistem Universal Blue)"
+  # shellcheck source=/dev/null
+  . /etc/os-release
+  [[ "${ID:-}" == bazzite ]] || say "atentie: ${PRETTY_NAME:-sistemul tau} nu e Bazzite; continui oricum"
+
+  if [[ ${1:-} == --undo ]]; then undo; return; fi
+
+  # The base is the image Bazzite boots today. On a re-run (update) we are
+  # already on our own image, so the saved original wins.
+  local ref
+  if [[ -f $STATE/base-ref ]]; then
+    ref="$(cat "$STATE/base-ref")"
+  else
+    ref="$(current_ref)"
+    [[ $ref == *docker://* ]] || die "nu inteleg imaginea pornita acum: '$ref'"
+    sudo mkdir -p "$STATE"
+    printf '%s\n' "$ref" | sudo tee "$STATE/base-ref" >/dev/null
+  fi
+  local base="${ref#*docker://}"
+  say "baza: $base"
+
+  # global, not local: the EXIT trap runs after main returns.
+  ctx="$(mktemp -d)"
+  trap 'rm -rf "$ctx"' EXIT
+  build_script > "$ctx/build.sh"
+  cat > "$ctx/Containerfile" <<EOF
+FROM $base
+COPY build.sh /tmp/build.sh
+RUN bash /tmp/build.sh $RYOKU_FPR && rm -f /tmp/build.sh
+EOF
+
+  say "construiesc imaginea Bazzite + Ryoku (dureaza 10-30 de minute)"
+  sudo podman build --pull=always -t "$IMAGE" "$ctx"
+
+  # rpm-ostree, not bootc switch: bootc refuses deployments with layered
+  # packages, which many Bazzite installs have, and rebase keeps them.
+  local target="ostree-unverified-image:containers-storage:$IMAGE"
+  if [[ "$(current_ref)" == "$target" ]]; then
+    say "actualizez sistemul la imaginea noua"
+    sudo rpm-ostree upgrade
+  else
+    say "trec sistemul pe imaginea noua"
+    sudo rpm-ostree rebase "$target"
+  fi
+
+  cat <<EOF
+
+Gata. Reporneste calculatorul. La ecranul de login alege sesiunea "Hyprland".
+La prima intrare, Ryoku isi pune singur configuratia.
+
+  Actualizare:  ruleaza din nou acelasi script
+  Inapoi la Bazzite-ul original:  bash install.sh --undo
+  Ceva nu porneste: alege intrarea veche din meniul de boot, apoi --undo
+EOF
+}
+
+main "$@"
