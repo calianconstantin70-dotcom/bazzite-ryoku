@@ -131,6 +131,36 @@ dnf5 -y install "${pkgs[@]}"
 # Fedora's MangoHud by arch, which would replace Bazzite's newer one.)
 dnf5 -y install gamemode.i686 winetricks protontricks
 
+# CoreCtrl is the closest thing to AMD's Windows control panel: clocks,
+# voltage, power limit and per-game profiles. Polaris only exposes clock and
+# voltage control with this amdgpu feature mask; Bazzite ships kargs this way.
+dnf5 -y install corectrl
+cat > /usr/lib/bootc/kargs.d/20-bazzite-ryoku-amd.toml <<'KARGS'
+# Unlock overclock/undervolt and power limit for CoreCtrl on AMD GPUs.
+kargs = ["amdgpu.ppfeaturemask=0xffffffff"]
+KARGS
+
+# On Bazzite the system is an image, so a plain "ryoku update" typed in a
+# terminal rebuilds it with this script. Anything else, including the
+# Hub's calls, still goes to the real CLI.
+mv /usr/bin/ryoku /usr/libexec/ryoku-real
+cat > /usr/bin/ryoku <<'WRAP'
+#!/usr/bin/bash
+if [[ $# -eq 1 && $1 == update && -t 0 ]]; then
+  exec bash -c 'curl -fsSL https://raw.githubusercontent.com/calianconstantin70-dotcom/bazzite-ryoku/main/install.sh | bash'
+fi
+exec /usr/libexec/ryoku-real "$@"
+WRAP
+chmod 755 /usr/bin/ryoku
+
+# Your own system changes: every script in ~/.config/bazzite-ryoku/build.d
+# runs here, on every install and update, so they survive both.
+for f in /tmp/build.d/*.sh; do
+  [[ -e "$f" ]] || continue
+  echo "rulez scriptul tau: ${f##*/}"
+  bash "$f"
+done
+
 # /var in a new image never reaches an existing install, so ship the file in
 # /usr and link it into place at boot.
 install -Dm644 /var/usrlocal/share/applications/mimeapps.list /usr/share/bazzite-ryoku/mimeapps.list
@@ -186,10 +216,13 @@ main() {
   ctx="$(mktemp -d)"
   trap 'rm -rf "$ctx"' EXIT
   build_script > "$ctx/build.sh"
+  mkdir -p "$ctx/build.d" "$HOME/.config/bazzite-ryoku/build.d"
+  cp "$HOME"/.config/bazzite-ryoku/build.d/*.sh "$ctx/build.d/" 2>/dev/null || true
   cat > "$ctx/Containerfile" <<EOF
 FROM $base
 COPY build.sh /tmp/build.sh
-RUN bash /tmp/build.sh $RYOKU_FPR && rm -f /tmp/build.sh
+COPY build.d /tmp/build.d
+RUN bash /tmp/build.sh $RYOKU_FPR && rm -rf /tmp/build.sh /tmp/build.d
 EOF
 
   say "construiesc imaginea Bazzite + Ryoku (dureaza 10-30 de minute)"
@@ -219,11 +252,13 @@ La prima intrare, Ryoku isi pune singur configuratia.
 
 Pentru FPS mai mare:
   - In Steam > Properties > Launch Options, joaca la 1080p si mareste cu FSR:
-      gamescope -w 1920 -h 1080 -W 5120 -H 2880 -F fsr -f -- %command%
+      gamescope -w 1920 -h 1080 -W 3840 -H 2160 -F fsr -f -- %command%
   - MangoHud (FPS pe ecran):  mangohud %command%
   - Gaming mode din Ryoku opreste animatiile si blur-ul desktopului.
+  - CoreCtrl = panoul de control AMD (frecvente, putere, profile pe joc).
 
-  Actualizare:  ruleaza din nou acelasi script
+  Actualizare:  ryoku update  (sau ruleaza din nou acelasi script)
+  Scripturile tale de sistem:  ~/.config/bazzite-ryoku/build.d/*.sh
   Inapoi la Bazzite-ul original:  bash install.sh --undo
   Ceva nu porneste: alege intrarea veche din meniul de boot, apoi --undo
 EOF
