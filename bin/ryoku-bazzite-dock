@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Comutator instant între sesiunea Steam Gamescope și desktop-ul Ryoku Hyprland pe Bazzite
+MODE="${1:-toggle}"
+if [[ "${MODE}" == "gamescope" ]] || ([[ "${MODE}" == "toggle" ]] && pgrep -x Hyprland >/dev/null 2>&1); then
+  command -v steamos-session-select >/dev/null 2>&1 && exec steamos-session-select gamescope || exec gamescope -e -- steam -gamepadui
+else
+  exec Hyprland
+fi

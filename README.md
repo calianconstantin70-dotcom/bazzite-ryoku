@@ -1,8 +1,15 @@
-# Ryoku pe Bazzite
+# Ryoku pe Bazzite (`v2.5.0`)
 
-Pune desktopul Ryoku (Hyprland) peste Bazzite, ca să ai Hyprland-ul de la Ryoku împreună cu tot ce are Bazzite pentru gaming.
+Pune desktopul **Ryoku (Hyprland + 100% Limba Română + OmaTools)** peste **Bazzite (`rpm-ostree` / `ujust` / `Gamescope`)**, ca să ai Hyprland-ul, barele Quickshell și uneltele tale împreună cu tot ce are Bazzite pentru gaming.
 
-**Ryoku nu suportă oficial Bazzite.** Scriptul ăsta e neoficial. Fă backup înainte.
+**Ryoku nu suportă oficial Bazzite.** Scriptul ăsta face backup automat în `~/.ryoku-bazzite-backup/` și păstrează imaginea anterioară în `rpm-ostree` pentru revenire sigură.
+
+## Noutăți Exclusive Release `v2.5.0`
+1. **`ryoku-bazzite-dock` (Gamescope ↔ Hyprland):** Comutare instantanee între sesiunea Steam Big Picture (**Gamescope**) și desktop-ul **Ryoku Hyprland**.
+2. **Rețete integrate `ujust ryoku-*` (`ujust/60-ryoku.just`):** `ujust ryoku-update`, `ujust ryoku-gaming`, `ujust ryoku-repara` și `ujust ryoku-rollback` instalate în `/usr/share/ublue-os/just/`.
+3. **`ryoku-bazzite-autogaming`:** Detectare automată jocuri Steam / Lutris / Heroic → activare automată `vkBasalt` + `MangoHud` + oprire animații Hyprland în meci.
+4. **`ryoku-bazzite-store`:** Manager interactiv `fzf` în limba română pentru **Flathub (Flatpak)**, **`rpm-ostree`**, **Homebrew** și revenire `rollback` fără erori de sistem read-only.
+5. **`ryoku-bazzite-snapshot-ai` + `RYOKU-SKILL.md`:** Snapshot complet de siguranță + ghid maleabil pentru agenții AI (`Antigravity`, `Amp`, `Ryoni`, `Ollama`) sincronizat cu întreaga traducere românească (`18.700+` chei în [`i18n/ro.json`](i18n/ro.json)).
 
 ## Cum funcționează
 

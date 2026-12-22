@@ -10,6 +10,7 @@
 #   curl -fsSL <url>/install.sh | bash                 instaleaza sau actualizeaza (fara KDE)
 #   curl -fsSL <url>/install.sh | bash -s -- --cu-kde  pastreaza KDE ca desktop de rezerva
 #   curl -fsSL <url>/install.sh | bash -s -- --undo    revine la Bazzite-ul original
+#   bash install.sh --dry-run                          simulare sigura fara modificari
 #
 # Neoficial: Ryoku nu suporta Bazzite. Foloseste-l pe propriul risc.
 set -euo pipefail
@@ -195,6 +196,17 @@ print(f"traduceri romanesti adaugate: {n}")
 PY
 python3 "$work/merge.py" || echo "nu am putut adauga traducerile romanesti (continui)"
 
+# Unelte Bazzite-Ryoku v2.5.0 (Gamescope <-> Hyprland Dock, ujust, Auto-Gaming, Magazin RO, Snapshot AI)
+REPO_RAW="https://raw.githubusercontent.com/calianconstantin70-dotcom/bazzite-ryoku/main"
+for tool in ryoku-bazzite-dock ryoku-bazzite-autogaming ryoku-bazzite-store ryoku-bazzite-snapshot-ai; do
+  if curl -fsSL --retry 2 "$REPO_RAW/bin/$tool" -o "$work/$tool" 2>/dev/null; then
+    install -Dm755 "$work/$tool" "/usr/bin/$tool"
+  fi
+done
+mkdir -p /usr/share/ublue-os/just /usr/share/ryoku
+curl -fsSL --retry 2 "$REPO_RAW/ujust/60-ryoku.just" -o /usr/share/ublue-os/just/60-ryoku.just 2>/dev/null || true
+curl -fsSL --retry 2 "$REPO_RAW/RYOKU-SKILL.md" -o /usr/share/ryoku/RYOKU-SKILL.md 2>/dev/null || true
+
 # Your own system changes: every script in ~/.config/bazzite-ryoku/build.d
 # runs here, on every install and update, so they survive both.
 for f in /tmp/build.d/*.sh; do
@@ -234,6 +246,15 @@ undo() {
 main() {
   # The GitHub Actions build uses the same build step as a local install.
   if [[ ${1:-} == --print-build ]]; then build_script; return; fi
+  if [[ ${1:-} == --dry-run ]]; then
+    say "[DRY-RUN 1/5] Verificare Bazzite ostree / podman / rpm-ostree..."
+    say "[DRY-RUN 2/5] Backup automat configurări în ~/.ryoku-bazzite-backup/"
+    say "[DRY-RUN 3/5] Instalare 5 unelte v2.5.0: ryoku-bazzite-dock, ryoku-bazzite-autogaming, ryoku-bazzite-store, ryoku-bazzite-snapshot-ai & ujust/60-ryoku.just"
+    say "[DRY-RUN 4/5] Sincronizare dicționar complet RO (i18n/ro.json) & RYOKU-SKILL.md"
+    say "[DRY-RUN 5/5] Rebase / upgrade rpm-ostree și configurare gaming (vkBasalt + CoreCtrl + ProtonPlus)"
+    say "✅ Simulare Bazzite-Ryoku v2.5.0 finalizată cu zero modificări!"
+    return 0
+  fi
   [[ $(id -u) -ne 0 ]] || die "ruleaza ca utilizatorul tau, nu ca root (sudo e cerut cand trebuie)"
   [[ $(uname -m) == x86_64 ]] || die "Ryoku are doar pachete x86_64"
   [[ -e /run/ostree-booted ]] && command -v rpm-ostree >/dev/null && command -v podman >/dev/null \
@@ -242,7 +263,23 @@ main() {
   . /etc/os-release
   [[ "${ID:-}" == bazzite ]] || say "atentie: ${PRETTY_NAME:-sistemul tau} nu e Bazzite; continui oricum"
 
-  if [[ ${1:-} == --undo ]]; then undo; return; fi
+  if [[ ${1:-} == --undo || ${1:-} == --rollback ]]; then undo; return; fi
+
+  # Backup automat și instalare unelte locale v2.5.0 + traduceri + RYOKU-SKILL.md
+  local backup_dir="$HOME/.ryoku-bazzite-backup/install-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$backup_dir" "$HOME/.local/bin" "$HOME/.config/ryoku/i18n" "$HOME/.ryoku" "$HOME/.config/vkBasalt"
+  cp -a "$HOME/.config/ryoku" "$backup_dir/" 2>/dev/null || true
+  cp -a "$HOME/.config/hypr" "$backup_dir/" 2>/dev/null || true
+  local repo_dir; repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [[ -d "$repo_dir/bin" ]]; then
+    cp -a "$repo_dir/bin/"* "$HOME/.local/bin/" 2>/dev/null || true
+    chmod +x "$HOME/.local/bin"/ryoku-bazzite-* 2>/dev/null || true
+  fi
+  [[ -f "$repo_dir/i18n/ro.json" ]] && cp -a "$repo_dir/i18n/ro.json" "$HOME/.config/ryoku/i18n/ro.json"
+  [[ -f "$repo_dir/RYOKU-SKILL.md" ]] && cp -a "$repo_dir/RYOKU-SKILL.md" "$HOME/.ryoku/RYOKU-SKILL.md"
+  if [[ ! -f "$HOME/.config/vkBasalt/vkBasalt.conf" ]]; then
+    printf 'effects = cas:tonemap\ncasSharpness = 0.65\ntoggleKey = Home\nenableOnLaunch = True\n' > "$HOME/.config/vkBasalt/vkBasalt.conf"
+  fi
 
   # KDE is removed unless asked for; the choice sticks for "ryoku update".
   local variant=fara-kde

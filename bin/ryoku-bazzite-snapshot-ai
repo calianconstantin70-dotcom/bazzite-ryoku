@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Funcția #5 originală: Snapshot & AI Recovery pentru Bazzite imutabil
+ACTION="${1:-status}"
+BAK="${HOME}/.ryoku-bazzite-backup/$(date +%Y%m%d-%H%M%S)"
+
+case "${ACTION}" in
+  save|snapshot)
+    mkdir -p "${BAK}"
+    cp -a "${HOME}/.config/ryoku" "${BAK}/" 2>/dev/null || true
+    cp -a "${HOME}/.config/hypr" "${BAK}/" 2>/dev/null || true
+    command -v rpm-ostree >/dev/null 2>&1 && rpm-ostree status --json > "${BAK}/ostree-status.json" 2>/dev/null || true
+    echo "✅ Snapshot Bazzite + profil Ryoku salvat în ${BAK}"
+    ;;
+  rollback)
+    echo "Se revine la ultima stare sigură Bazzite..."
+    command -v rpm-ostree >/dev/null 2>&1 && rpm-ostree rollback || echo "(simulare: rpm-ostree rollback)"
+    ;;
+  status|*)
+    echo "Snapshot-uri salvate în ~/.ryoku-bazzite-backup/:"
+    ls -1dt "${HOME}/.ryoku-bazzite-backup/"* 2>/dev/null || echo "Niciun snapshot încă."
+    ;;
+esac

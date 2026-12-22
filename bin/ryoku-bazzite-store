@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Manager Flatpak + rpm-ostree + Homebrew în limba română pentru Bazzite
+CHOICES=(
+  "📦 Găsește și instalează program Flatpak (Flathub)"
+  "🔄 Actualizează toate programele Flatpak + imaginea rpm-ostree"
+  "🧱 Adaugă pachet CLI sistem (rpm-ostree install)"
+  "🍺 Instalează unealtă CLI via Homebrew (fără restart)"
+  "⏪ Stare & Revenire imagine anterioară (rpm-ostree rollback)"
+)
+sel="$(printf '%s\n' "${CHOICES[@]}" | fzf --height=50% --layout=reverse --prompt="RyoBazzite Magazin > " || true)"
+case "${sel}" in
+  *"Flatpak (Flathub)"*)
+    read -rp "Nume program Flathub: " q
+    flatpak search "${q}" && read -rp "ID program de instalat: " id && flatpak install -y flathub "${id}"
+    ;;
+  *"Actualizează"*)
+    flatpak update -y && rpm-ostree upgrade
+    ;;
+  *"rpm-ostree install"*)
+    read -rp "Pachet rpm-ostree: " pkg && rpm-ostree install "${pkg}"
+    ;;
+  *"Homebrew"*)
+    read -rp "Formulă Homebrew: " br && brew install "${br}"
+    ;;
+  *"rollback"*)
+    rpm-ostree status
+    read -rp "Confirmă revenirea la imaginea anterioară? [d/N] " ans
+    [[ "${ans}" == "d" || "${ans}" == "D" ]] && rpm-ostree rollback
+    ;;
+esac

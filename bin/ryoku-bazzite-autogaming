@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Profil Auto-Gaming Bazzite: detectează Steam/Lutris/Heroic -> activează FPS Maxim + vkBasalt + MangoHud și reduce animațiile Hyprland
+export ENABLE_VKBASALT=1
+export MANGOHUD=1
+export RADV_PERFTEST=aco
+
+GAME_RUNNING=0
+pgrep -af 'reaper SteamLaunch|wine64|proton|heroic|lutris' >/dev/null 2>&1 && GAME_RUNNING=1
+
+if [[ "${1:-auto}" == "on" || "${GAME_RUNNING}" == "1" ]]; then
+  command -v hyprctl >/dev/null 2>&1 && hyprctl keyword animations:enabled false >/dev/null 2>&1 || true
+  echo "[OK] Profil Auto-Gaming Bazzite ACTIV (vkBasalt + MangoHud + Hyprland animații oprite în meci)."
+else
+  command -v hyprctl >/dev/null 2>&1 && hyprctl keyword animations:enabled true >/dev/null 2>&1 || true
+  echo "[OK] Profil desktop normal restaurat."
+fi
